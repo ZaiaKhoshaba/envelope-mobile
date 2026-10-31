@@ -20,13 +20,8 @@ const BACKEND_URL =
   process.env.EXPO_PUBLIC_BANK_BACKEND_URL || "https://envelope-bank-backend.onrender.com";
 
 // ── Launch feature flags ───────────────────────────────────────────────────────
-// Flip these to true once Fiskl is integrated and subscriptions are live.
-const BANK_ENABLED          = true;
-const SUBSCRIPTIONS_ENABLED = true;
-
-// ── Config ─────────────────────────────────────────────────────────────────────
-
-export const TRIAL_DAYS = 30;
+// Switch bank sync off for everyone by setting this to false.
+const BANK_ENABLED = true;
 
 /* ═══════════════════════════════════════════════════════════════════════════
    PRICING — edit your prices here, and nowhere else.
@@ -95,7 +90,6 @@ export function PurchaseProvider({ children }) {
   // we have it — a local flag can be wrong after a reinstall or device change.
   const [serverEnt, setServerEnt] = useState(null);
 
-  const [trialStartDate,  setTrialStartDate]  = useState(null);
   const [isSubscribed,    setIsSubscribed]    = useState(false);
   const [isFreeUser,      setIsFreeUser]      = useState(false); // chose "continue free"
   const [devForceFree,    setDevForceFree]    = useState(false); // dev tools toggle
@@ -111,10 +105,9 @@ export function PurchaseProvider({ children }) {
     });
   }, []);
 
-  // Load (or initialise) trial data whenever the logged-in user changes
+  // Load the saved plan whenever the logged-in user changes
   useEffect(() => {
     if (!user?.id) {
-      setTrialStartDate(null);
       setIsSubscribed(false);
       setIsLoading(false);
       return;
@@ -123,15 +116,6 @@ export function PurchaseProvider({ children }) {
     (async () => {
       setIsLoading(true);
       try {
-        // Trial start date — set once on first login, never changed
-        const trialKey = `trial_start_${user.id}`;
-        let stored = await AsyncStorage.getItem(trialKey);
-        if (!stored) {
-          stored = new Date().toISOString();
-          await AsyncStorage.setItem(trialKey, stored);
-        }
-        setTrialStartDate(stored);
-
         // Subscription flag (set locally after a successful purchase)
         const subKey = `subscribed_${user.id}`;
         const subStored = await AsyncStorage.getItem(subKey);
@@ -159,9 +143,13 @@ export function PurchaseProvider({ children }) {
       const ready = await Store.configure(user.id);
       if (!ready || cancelled) return;
       const entitled = await Store.isEntitled();
-      if (!cancelled && entitled) {
-        setIsSubscribed(true);
-        await AsyncStorage.setItem(`subscribed_${user.id}`, "true");
+      if (cancelled || entitled === null) return;
+      // The store is the authority in both directions. A subscription that has
+      // lapsed must switch bank sync back off here — the saved flag alone would
+      // keep it on for ever. Test accounts keep their simulated subscription.
+      if (entitled || !isTester) {
+        setIsSubscribed(entitled);
+        await AsyncStorage.setItem(`subscribed_${user.id}`, entitled ? "true" : "false");
       }
     })();
     return () => { cancelled = true; };
@@ -183,40 +171,12 @@ export function PurchaseProvider({ children }) {
 
   useEffect(() => { refreshEntitlement(); }, [refreshEntitlement]);
 
-  // Days remaining in the trial (0 = expired)
-  const localDaysRemaining = useMemo(() => {
-    if (!trialStartDate) return TRIAL_DAYS;
-    const elapsed = Math.floor(
-      (Date.now() - new Date(trialStartDate).getTime()) / (1000 * 60 * 60 * 24)
-    );
-    return Math.max(0, TRIAL_DAYS - elapsed);
-  }, [trialStartDate]);
-
-  // Only follow the server once it is actually enforcing entitlement. While
-  // enforcement is off the server never blocks, so the app must not gate either —
-  // otherwise an existing account whose server-side trial window has passed would
-  // suddenly lose bank features that still work perfectly.
-  const useServer = !!serverEnt && serverEnt.enforced === true;
-
-  const daysRemaining = useServer && serverEnt.reason === "trial" && typeof serverEnt.daysRemaining === "number"
-    ? serverEnt.daysRemaining
-    : localDaysRemaining;
-
-  const trialExpired = useServer
-    ? serverEnt.reason === "trial_expired"
-    : localDaysRemaining === 0;
-
-  // When SUBSCRIPTIONS_ENABLED is false every user gets full access automatically.
-  const isActive = !SUBSCRIPTIONS_ENABLED
-    ? true
-    : (!user?.id || isSubscribed || !trialExpired || isFreeUser);
-
-  // Bank access: the server decides when it can tell us, since that's what the
-  // bank routes actually enforce. Falls back to local state when offline.
-  const localBankAccess = !user?.id || isSubscribed || !trialExpired;
+  // Bank sync is part of the paid plan and nothing else: no trial, no grace.
+  // Each connection costs real money, so it opens for a store subscription, or
+  // for a grant the server has recorded against the account (admin-granted
+  // access, employer codes later on). Either one is enough.
   const hasBankAccess = BANK_ENABLED && !devForceFree
-    ? (useServer ? !!serverEnt.entitled : localBankAccess)
-    : false;
+    && (isSubscribed || serverEnt?.entitled === true);
 
   // ── Purchase ────────────────────────────────────────────────────────────────
   // TODO: replace the body of this function with RevenueCat when going live.
@@ -272,7 +232,7 @@ export function PurchaseProvider({ children }) {
     return {
       ok:    false,
       error: Store.unavailableReason()
-        || "Payments aren't available yet. Your free trial keeps everything unlocked in the meantime.",
+        || "Payments aren't available on this device right now.",
     };
   }, [user?.id, isTester, refreshEntitlement]);
 
@@ -337,10 +297,7 @@ export function PurchaseProvider({ children }) {
       isLoading,
       isSubscribed,
       isFreeUser,
-      isActive,
       hasBankAccess,
-      trialExpired,
-      daysRemaining,
       purchase,
       restorePurchases,
       continueForFree,
@@ -354,9 +311,8 @@ export function PurchaseProvider({ children }) {
       entitlementSource: serverEnt?.reason ?? null,
       PLANS,
       PRICING,
-      TRIAL_DAYS,
     }),
-    [isLoading, isSubscribed, isFreeUser, isActive, hasBankAccess, trialExpired, daysRemaining, purchase, restorePurchases, continueForFree, devForceFree, toggleDevForceFree, isTester, setTestSubscription, refreshEntitlement, serverEnt]
+    [isLoading, isSubscribed, isFreeUser, hasBankAccess, purchase, restorePurchases, continueForFree, devForceFree, toggleDevForceFree, isTester, setTestSubscription, refreshEntitlement, serverEnt]
   );
 
   return (

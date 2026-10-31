@@ -40,15 +40,11 @@ export default function Profile() {
   const router = useRouter();
   const { colors } = useTheme();
   const { user, logout } = useAuth();
-  const { isSubscribed, isFreeUser, trialExpired, daysRemaining } = usePurchase();
+  const { isSubscribed } = usePurchase();
   const { bankAccountCount, bankBalance } = useBudget();
   const s = makeStyles(colors);
 
-  const planLabel =
-    isSubscribed ? "Premium"
-    : trialExpired && isFreeUser ? "Free"
-    : trialExpired ? "Trial expired"
-    : `Free trial — ${daysRemaining} day${daysRemaining !== 1 ? "s" : ""} left`;
+  const planLabel = isSubscribed ? "Premium" : "Free";
 
   const bankLabel =
     bankBalance == null

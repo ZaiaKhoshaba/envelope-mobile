@@ -28,7 +28,9 @@ import {
 } from "react-native";
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useTheme, spacing, radius, typography } from "../theme";
-import { usePurchase, PLANS, TRIAL_DAYS } from "../context/PurchaseContext";
+import { usePurchase, PLANS } from "../context/PurchaseContext";
+import { useAuth } from "../context/AuthContext";
+import { markPendingBankConnect } from "../lib/bankIntent";
 import {
   PopIn,
   RiseIn,
@@ -85,7 +87,7 @@ const SLIDES = [
     emoji: "🏦",
     title: "Choose your plan",
     body: "Tend is free to use. Connect your bank to unlock automatic transaction sync.",
-    cta: "Start free trial",
+    cta: "Continue",
   },
 ];
 
@@ -190,7 +192,7 @@ function PricingPanel({ colors, base, onSubscribe, onContinueFree }) {
       </View>
     </View>,
     <Text key="trial" style={{ color: colors.textMuted, fontSize: typography.xs, textAlign: "center", marginTop: spacing.xs }}>
-      30-day free trial included — no card required to start.
+      Subscribe and you'll connect your bank straight away.
     </Text>,
     <TouchableOpacity
       key="subscribe"
@@ -227,6 +229,7 @@ export default function Onboarding() {
   const { width } = useWindowDimensions();
   const { colors } = useTheme();
   const { continueForFree, purchase } = usePurchase();
+  const { user } = useAuth();
 
   // Replaying the guide from Settings is not the same as signing up. Someone
   // re-reading it already has an account, has already chosen a plan, and may
@@ -367,7 +370,6 @@ export default function Onboarding() {
 
   const handleCta = () => {
     if (isLast) {
-      // "Start free trial" — trial begins automatically, just proceed
       finish();
     } else {
       goTo(safeStep + 1);
@@ -384,17 +386,19 @@ export default function Onboarding() {
   const handleSubscribe = async (planKey) => {
     const res = await purchase(planKey);
     if (res?.ok) {
+      // PIN setup comes next; the home screen takes them on to their bank.
+      await markPendingBankConnect(user?.id);
       finish();
       return;
     }
-    // Payments aren't live yet — say so plainly, and offer the trial, which
-    // already unlocks everything including bank sync.
+    // A cancelled payment sheet is the person's own choice, not a fault.
+    if (res?.cancelled) return;
     Alert.alert(
       "Not available yet",
       res?.error || "Something went wrong. Please try again.",
       [
         { text: "Back", style: "cancel" },
-        { text: `Start ${TRIAL_DAYS}-day free trial`, onPress: finish },
+        { text: "Continue free", onPress: handleSkip },
       ]
     );
   };

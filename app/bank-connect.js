@@ -1,5 +1,5 @@
 // app/bank-connect.js
-import React, { useMemo, useState, useEffect, useCallback } from "react";
+import React, { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   ScrollView,
   SafeAreaView,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -46,6 +46,10 @@ function StepRow({ number, title, body, done, colors }) {
 
 export default function BankConnectScreen() {
   const router                    = useRouter();
+  // "?auto=1" means they have just subscribed (or tapped Connect on the home
+  // screen): open the bank login straight away instead of asking them to tap again.
+  const { auto }                  = useLocalSearchParams();
+  const autoStarted               = useRef(false);
   const [busy, setBusy]           = useState(false);
   const [connected, setConnected] = useState(false);
   const [checking, setChecking]   = useState(true);
@@ -107,55 +111,31 @@ export default function BankConnectScreen() {
     })();
   }, [hasBankAccess, token]);
 
-  // ── Premium gate ────────────────────────────────────────────────────────────
-  if (!hasBankAccess) {
-    return (
-      <SafeAreaView style={s.screen}>
-        <ScrollView contentContainerStyle={{ padding: spacing.xl, alignItems: "center", paddingTop: 60 }}>
-          <View style={[{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center", marginBottom: spacing.xl }]}>
-            <Ionicons name="lock-closed" size={32} color={colors.accent} />
-          </View>
-          <Text style={{ fontSize: typography.xl, fontWeight: typography.heavy, color: colors.textPrimary, textAlign: "center", marginBottom: spacing.sm }}>
-            Premium feature
-          </Text>
-          <Text style={{ fontSize: typography.md, color: colors.textSecondary, textAlign: "center", lineHeight: 22, marginBottom: spacing.xl }}>
-            Bank connectivity is available on the Premium plan. Upgrade to automatically sync your transactions and allocate spends with one tap.
-          </Text>
-          <View style={[{ width: "100%", borderRadius: radius.lg, borderWidth: 1, backgroundColor: colors.card, borderColor: colors.border, padding: spacing.lg, marginBottom: spacing.xl }]}>
-            {["Automatic bank transaction sync", "Spend notifications & one-tap allocation", "Automatic income allocation"].map((f, i) => (
-              <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: i < 2 ? spacing.sm : 0 }}>
-                <Ionicons name="checkmark-circle" size={18} color={colors.accent} />
-                <Text style={{ fontSize: typography.sm, color: colors.textPrimary, flex: 1 }}>{f}</Text>
-              </View>
-            ))}
-          </View>
-          <TouchableOpacity
-            style={{
-              width: "100%", backgroundColor: colors.accent, borderRadius: radius.lg,
-              paddingVertical: spacing.md, alignItems: "center",
-            }}
-            onPress={() => router.push("/paywall")}
-            activeOpacity={0.9}
-          >
-            <Text style={{ color: "#fff", fontSize: typography.md, fontWeight: typography.bold }}>
-              See plans
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
-
   const onConnect = useCallback(async () => {
     try {
       setBusy(true);
 
       // Ask backend to create (or reuse) a Fiskil end-user and open an auth session
-      const r = await fetch(`${BACKEND_URL}/fiskil/connect/start`, {
+      const startSession = () => fetch(`${BACKEND_URL}/fiskil/connect/start`, {
         method:  "POST",
         headers: authHeaders,
         body:    JSON.stringify({ redirectUri }),
       });
+      let r = await startSession();
+      // Right after a purchase the store can take a few seconds to tell our
+      // server about it. A "subscribe first" answer in that window is a timing
+      // gap, not a refusal, so wait and ask again before giving up.
+      for (let i = 0; i < 6 && r.status === 402; i++) {
+        await new Promise((res) => setTimeout(res, 2500));
+        r = await startSession();
+      }
+      if (r.status === 402) {
+        Alert.alert(
+          "Nearly there",
+          "Your subscription is still being confirmed. Give it a minute, then tap Connect bank account."
+        );
+        return;
+      }
       // An expired login is not a bank problem, and showing the server's own
       // words for it ("Invalid or expired token") under a "Connection failed"
       // heading sent people looking for a fault with their bank. Say what
@@ -286,6 +266,54 @@ export default function BankConnectScreen() {
       ]
     );
   }, [disconnectBank]);
+
+  // Straight to the bank once we know where they stand. The ref stops it opening
+  // twice, and a cancelled login leaves the Connect button to try again.
+  useEffect(() => {
+    if (auto !== "1" || autoStarted.current) return;
+    if (checking || busy || connected || !hasBankAccess) return;
+    autoStarted.current = true;
+    onConnect();
+  }, [auto, checking, busy, connected, hasBankAccess, onConnect]);
+
+  // ── Premium gate ────────────────────────────────────────────────────────────
+  if (!hasBankAccess) {
+    return (
+      <SafeAreaView style={s.screen}>
+        <ScrollView contentContainerStyle={{ padding: spacing.xl, alignItems: "center", paddingTop: 60 }}>
+          <View style={[{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center", marginBottom: spacing.xl }]}>
+            <Ionicons name="lock-closed" size={32} color={colors.accent} />
+          </View>
+          <Text style={{ fontSize: typography.xl, fontWeight: typography.heavy, color: colors.textPrimary, textAlign: "center", marginBottom: spacing.sm }}>
+            Premium feature
+          </Text>
+          <Text style={{ fontSize: typography.md, color: colors.textSecondary, textAlign: "center", lineHeight: 22, marginBottom: spacing.xl }}>
+            Bank connectivity is available on the Premium plan. Upgrade to automatically sync your transactions and allocate spends with one tap.
+          </Text>
+          <View style={[{ width: "100%", borderRadius: radius.lg, borderWidth: 1, backgroundColor: colors.card, borderColor: colors.border, padding: spacing.lg, marginBottom: spacing.xl }]}>
+            {["Automatic bank transaction sync", "Spend notifications & one-tap allocation", "Automatic income allocation"].map((f, i) => (
+              <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: i < 2 ? spacing.sm : 0 }}>
+                <Ionicons name="checkmark-circle" size={18} color={colors.accent} />
+                <Text style={{ fontSize: typography.sm, color: colors.textPrimary, flex: 1 }}>{f}</Text>
+              </View>
+            ))}
+          </View>
+          <TouchableOpacity
+            style={{
+              width: "100%", backgroundColor: colors.accent, borderRadius: radius.lg,
+              paddingVertical: spacing.md, alignItems: "center",
+            }}
+            onPress={() => router.push("/paywall")}
+            activeOpacity={0.9}
+          >
+            <Text style={{ color: "#fff", fontSize: typography.md, fontWeight: typography.bold }}>
+              See plans
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   if (checking) {
     return (

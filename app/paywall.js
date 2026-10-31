@@ -35,7 +35,7 @@ export default function Paywall() {
   const { colors } = useTheme();
   const {
     purchase, restorePurchases, isSubscribed,
-    trialExpired, daysRemaining, storeAvailable, storeUnavailableReason, isTester,
+    storeAvailable, storeUnavailableReason, isTester,
   } = usePurchase();
   const s = makeStyles(colors);
 
@@ -106,13 +106,12 @@ export default function Paywall() {
     try {
       const res = await purchase(selected);
       if (res?.ok) {
-        Alert.alert(
-          res.simulated ? "Premium enabled (test)" : "You're all set",
-          res.simulated
-            ? "Simulated subscription active on this test account."
-            : "Thanks for subscribing — bank sync is on."
-        );
-        router.back();
+        if (res.simulated) {
+          Alert.alert("Premium enabled (test)", "Simulated subscription active on this test account.");
+        }
+        // Paying is the last step before the bank login, so go straight there
+        // rather than back to a screen that leaves them wondering what next.
+        router.replace("/bank-connect?auto=1");
       } else if (!res?.cancelled) {
         Alert.alert("Not available yet", res?.error || "Something went wrong. Please try again.");
       }
@@ -128,10 +127,9 @@ export default function Paywall() {
     } finally { setBusy(false); }
   }, [restorePurchases, router]);
 
-  const statusLine =
-    isSubscribed ? "You're on Premium."
-    : trialExpired ? "Your free trial has ended."
-    : `${daysRemaining} day${daysRemaining !== 1 ? "s" : ""} left in your free trial.`;
+  const statusLine = isSubscribed
+    ? "You're on Premium."
+    : "After you subscribe, you'll go straight to your bank to connect it.";
 
   return (
     <SafeAreaView style={s.screen}>

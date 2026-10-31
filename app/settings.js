@@ -132,7 +132,7 @@ export default function Settings() {
   const [unlockMethod, setUnlockMethodLocal] = useState(null);
   useEffect(() => { getUnlockMethod().then(setUnlockMethodLocal); }, []);
   const {
-    isSubscribed, isFreeUser, trialExpired, daysRemaining,
+    isSubscribed, hasBankAccess,
     restorePurchases, isTester, setTestSubscription,
     devForceFree, toggleDevForceFree,
   } = usePurchase();
@@ -154,19 +154,13 @@ export default function Settings() {
   }, [devTapCount, devModeOn, isTester]);
 
   // ── Plan ──
-  const planStatus =
-    isSubscribed ? "Premium — active"
-    : trialExpired && isFreeUser ? "Free — bank sync is off"
-    : trialExpired ? "Trial expired"
-    : `Free trial — ${daysRemaining} day${daysRemaining !== 1 ? "s" : ""} left`;
+  const planStatus = isSubscribed ? "Premium — active" : "Free — bank sync is off";
 
   // One row, not two. The status alone read as information rather than an action,
   // so the subtitle has to carry the invitation and the price.
   const planSubtitle = isSubscribed
     ? "Bank sync, spend alerts and one-tap allocation are on."
-    : trialExpired
-      ? `Subscribe to turn bank sync back on — ${PLANS.monthly.price}/mo or ${PLANS.annual.price}/yr.`
-      : `Tap to see plans — ${PLANS.monthly.price}/mo or ${PLANS.annual.price}/yr. Subscribe any time.`;
+    : `Subscribe to connect your bank — ${PLANS.monthly.price}/mo or ${PLANS.annual.price}/yr.`;
 
   const openPlans = useCallback(() => {
     if (isSubscribed) {
@@ -279,7 +273,8 @@ export default function Settings() {
           <ChevronRow
             label="Bank accounts"
             subtitle={bankSubtitle}
-            onPress={() => router.push("/bank-connect")}
+            // Someone already linked can always reach the screen that manages the link.
+            onPress={() => router.push(hasBankAccess || bankBalance != null ? "/bank-connect" : "/paywall")}
             colors={colors}
             last
           />

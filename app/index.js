@@ -14,6 +14,8 @@ import {
 import { useRouter, useFocusEffect } from "expo-router";
 import { useBudget, buildProportionalPlans } from "../context/BudgetContext";
 import { useAuth } from "../context/AuthContext";
+import { usePurchase, PLANS } from "../context/PurchaseContext";
+import { takePendingBankConnect } from "../lib/bankIntent";
 import { useTheme, makeStyles, spacing, radius, typography } from "../theme";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
@@ -368,6 +370,38 @@ function AllocationPlanCard({ analysis, incomeSchedule, colors }) {
   );
 }
 
+// ── Connect bank ──────────────────────────────────────────────────────────────
+
+// Bank sync is the paid part of Tend, so this card is also the way into the
+// plans: someone who has not subscribed is taken to them first, and only then
+// to their bank. It disappears once a bank is linked.
+function ConnectBankCard({ subscribed, onPress, colors }) {
+  return (
+    <View style={[connect.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={[connect.icon, { backgroundColor: colors.accentSoft }]}>
+        <Ionicons name="business" size={22} color={colors.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[connect.title, { color: colors.textPrimary }]}>Connect your bank</Text>
+        <Text style={[connect.sub, { color: colors.textSecondary }]}>
+          {subscribed
+            ? "Bring your balance and transactions into Tend."
+            : `Part of Tend Premium — ${PLANS.monthly.price}/mo or ${PLANS.annual.price}/yr.`}
+        </Text>
+      </View>
+      <TouchableOpacity
+        style={[connect.btn, { backgroundColor: colors.accent }]}
+        onPress={onPress}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Connect bank"
+      >
+        <Text style={connect.btnText}>Connect</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 // ── Setup checklist ───────────────────────────────────────────────────────────
 
 function SetupChecklist({ state, router, colors, bankConnected }) {
@@ -499,6 +533,7 @@ export default function Home() {
   const { colors, isDark, toggle } = useTheme();
   const { total, allocated, unallocated, overallocated, state, bankBalance, lastBalanceSync, balanceAsOf, balanceDetail, bankConnectedAt, refreshBankBalance, requestBankRefresh, importBankTransactions } = useBudget();
   const { isAuthenticated, loading, user } = useAuth();
+  const { hasBankAccess } = usePurchase();
 
   useEffect(() => {
     if (!loading && !isAuthenticated) router.replace("/login");
@@ -559,6 +594,19 @@ export default function Home() {
       }, 60_000);
       return () => clearInterval(id);
     }, [bankBalance, refreshBankBalance, importBankTransactions])
+  );
+
+  // Someone who subscribed during sign-up still had PIN setup to get through;
+  // now that they have reached the home screen, take them on to their bank.
+  useFocusEffect(
+    useCallback(() => {
+      if (!user?.id || !hasBankAccess || bankBalance != null) return undefined;
+      let live = true;
+      takePendingBankConnect(user.id).then((pending) => {
+        if (live && pending) router.push("/bank-connect?auto=1");
+      });
+      return () => { live = false; };
+    }, [user?.id, hasBankAccess, bankBalance, router])
   );
 
   if (loading || !isAuthenticated) return null;
@@ -626,6 +674,18 @@ export default function Home() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* ── Connect bank — until one is linked ── */}
+        {!bankConnected && (
+          <ConnectBankCard
+            subscribed={hasBankAccess}
+            colors={colors}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push(hasBankAccess ? "/bank-connect?auto=1" : "/paywall");
+            }}
+          />
+        )}
 
         {/* ── Setup checklist ── */}
         <SetupChecklist state={state} router={router} colors={colors} bankConnected={bankBalance != null} />
@@ -952,6 +1012,26 @@ const plan = StyleSheet.create({
     padding: spacing.md,
   },
   footerText: { fontSize: typography.xs, fontWeight: typography.medium, lineHeight: 18 },
+});
+
+const connect = StyleSheet.create({
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    padding: spacing.lg,
+  },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  title: { fontSize: typography.md, fontWeight: typography.heavy },
+  sub:   { fontSize: typography.xs, marginTop: 2, lineHeight: 16 },
+  btn: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+  },
+  btnText: { color: "#fff", fontSize: typography.sm, fontWeight: typography.bold },
 });
 
 const setup = StyleSheet.create({
