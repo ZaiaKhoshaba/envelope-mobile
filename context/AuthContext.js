@@ -181,7 +181,7 @@ export function AuthProvider({ children }) {
   // ── Auth actions ─────────────────────────────────────────────────────────────
 
   const register = useCallback(
-    async (email, password, firstName, surname) => {
+    async (email, password, firstName, surname, gender) => {
       setError(null);
       const delays = [0, 8000, 20000];
       for (let attempt = 0; attempt < delays.length; attempt++) {
@@ -190,7 +190,7 @@ export function AuthProvider({ children }) {
           const resp = await fetch(`${BASE_URL}/auth/register`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, password, firstName, surname, platform: Platform.OS }),
+            body: JSON.stringify({ email, password, firstName, surname, gender, platform: Platform.OS }),
           });
 
           const json = await resp.json();

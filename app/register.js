@@ -18,7 +18,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme, spacing, radius, typography } from "../theme";
 import { PRIVACY_URL } from "../lib/legal";
 
-// Update this once your GitHub Pages privacy policy is live
+const GENDERS = ["Male", "Female"];
 
 export default function RegisterScreen() {
   const { register, loading, error, setError } = useAuth();
@@ -29,6 +29,7 @@ export default function RegisterScreen() {
   const [surname,     setSurname]     = useState("");
   const [email,       setEmail]       = useState("");
   const [password,    setPassword]    = useState("");
+  const [gender,      setGender]      = useState("");
   const [showPass,    setShowPass]    = useState(false);
   const [submitting,  setSubmitting]  = useState(false);
 
@@ -46,9 +47,10 @@ export default function RegisterScreen() {
     if (!em)  { setError?.("Email is required."); return; }
     if (!password) { setError?.("Password is required."); return; }
     if (password.length < 8) { setError?.("Password must be at least 8 characters."); return; }
+    if (!gender) { setError?.("Please select your gender."); return; }
 
     setSubmitting(true);
-    const res = await register(em, password, fn, sn);
+    const res = await register(em, password, fn, sn, gender);
     setSubmitting(false);
     if (res.ok) {
       // replay=0 spells out that this is a first run, so the guide always ends
@@ -190,6 +192,31 @@ export default function RegisterScreen() {
                   </Text>
                 </View>
               )}
+            </View>
+
+            {/* Gender */}
+            <View style={s.fieldWrap}>
+              <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Gender</Text>
+              <View style={s.genderRow}>
+                {GENDERS.map(g => (
+                  <TouchableOpacity
+                    key={g}
+                    style={[
+                      s.genderPill,
+                      { borderColor: gender === g ? colors.accent : colors.border,
+                        backgroundColor: gender === g ? colors.accentSoft : colors.cardAlt },
+                    ]}
+                    onPress={() => { setGender(g); clearErr(); }}
+                    activeOpacity={0.7}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: gender === g }}
+                  >
+                    <Text style={[s.genderText, { color: gender === g ? colors.accent : colors.textSecondary }]}>
+                      {g}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
 
             {/* Submit */}
@@ -348,6 +375,22 @@ const s = StyleSheet.create({
     fontWeight: typography.semibold,
     minWidth: 52,
     textAlign: "right",
+  },
+
+  genderRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  genderPill: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  genderText: {
+    fontSize: typography.sm,
+    fontWeight: typography.medium,
   },
 
   primaryBtn: {
