@@ -16,6 +16,7 @@ import { useBudget, buildProportionalPlans } from "../context/BudgetContext";
 import { useAuth } from "../context/AuthContext";
 import { usePurchase, PLANS } from "../context/PurchaseContext";
 import { takePendingBankConnect } from "../lib/bankIntent";
+import { noteAppOpened, maybeAskForReview } from "../lib/reviewPrompt";
 import { useTheme, makeStyles, spacing, radius, typography } from "../theme";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
@@ -607,6 +608,18 @@ export default function Home() {
       });
       return () => { live = false; };
     }, [user?.id, hasBankAccess, bankBalance, router])
+  );
+
+  // A rating request, at most now and then, after Tend has just done its job
+  // (see lib/reviewPrompt.js). Waits a moment so it never collides with the
+  // screen appearing or with another prompt such as the bank login above.
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) return undefined;
+      noteAppOpened();
+      const id = setTimeout(() => { maybeAskForReview(); }, 1500);
+      return () => clearTimeout(id);
+    }, [isAuthenticated])
   );
 
   if (loading || !isAuthenticated) return null;

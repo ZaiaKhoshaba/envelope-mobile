@@ -19,6 +19,7 @@ import {
   findRuleMatch,
   ruleKeyFromMerchant,
 } from "../lib/budgetMath";
+import { recordReviewWin } from "../lib/reviewPrompt";
 
 // Re-export so screens can keep importing from the context module
 export { buildProportionalPlans };
@@ -809,6 +810,7 @@ export function BudgetProvider({ children }) {
         envelopes: updatedEnvelopes,
         transactions: newTransactions,
       });
+      recordReviewWin();
 
       return { ok: true, tx, shortfall };
     },
@@ -937,6 +939,7 @@ export function BudgetProvider({ children }) {
         : t
     );
     dispatch({ type: "ALLOCATE", envelopes: updatedEnvelopes, transactions });
+    recordReviewWin();
     return {
       ok: true,
       message: amount < pay
